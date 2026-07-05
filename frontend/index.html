@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IB Study Dashboard</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: { ib: { dark: '#0A2463', blue: '#1E88E5', light: '#ffffff' } }
+    }
+  }
+}
+</script>
+<style>
+body { background: #0A2463; color: #fff; font-family: system-ui, sans-serif; }
+.widget { background: rgba(255,255,255,0.08); border-radius: 12px; padding: 16px; }
+button { background: #1E88E5; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; }
+button:hover { opacity: 0.9; }
+input, select { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.2); padding: 8px; border-radius: 6px; width: 100%; }
+.option-btn { display: block; width: 100%; text-align: left; margin: 4px 0; background: rgba(255,255,255,0.1); }
+.option-btn.selected { background: #1E88E5; }
+.option-btn.correct { background: #22c55e; }
+.option-btn.wrong { background: #ef4444; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+const API = 'http://localhost:8000';
+
+function ActiveTab({ tab, setTab }) {
+  const tabs = ['Quiz', 'Flashcards', 'Weak Topics', 'Daily Plan', 'Progress', 'Planner'];
+  return <div class="flex gap-2 flex-wrap mb-4">{tabs.map(t => <button key={t} onClick={() => setTab(t)} class={tab === t ? 'opacity-100' : 'opacity-60'}>{t}</button>)}</div>;
+}
+
+function Quiz() {
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({});
+  const [show, setShow] = useState(false);
+  const load = async () => {
+    const r = await fetch(`${API}/quiz?subject=Physics+HL&topic=Mechanics`).then(r=>r.json());
+    setQuestions(r.questions);
+    setAnswers({});
+    setShow(false);
+  };
+  useEffect(() => { load(); }, []);
+  const score = Object.entries(answers).filter(([i,v]) => questions[i]?.correct_index === v).length;
+  return <div class="widget"><h2 class="text-xl font-bold mb-2">📝 Quiz</h2>
+    {questions.map((q,i) => <div key={i} class="mb-3"><p class="mb-1">{q.question}</p>
+      {q.options.map((o,j) => <button key={j}
+        class={`option-btn ${answers[i]!==undefined ? (j===q.correct_index?'correct':(answers[i]===j?'wrong':'')) : ''}`}
+        onClick={() => !show && setAnswers({...answers,[i]:j})}
+        disabled={show}>{o}</button>)}
+    </div>)}
+    <p>Score: {score}/{questions.length} <button onClick={()=>{setShow(true);}}>Check</button> <button onClick={load}>New Quiz</button></p>
+  </div>;
+}
+
+function Flashcards() {
+  const [cards, setCards] = useState([]);
+  const [idx, setIdx] = useState(0);
+  const [flip, setFlip] = useState(false);
+  useEffect(() => { fetch(`${API}/flashcards`).then(r=>r.json()).then(d=>setCards(d.cards)); }, []);
+  if (!cards.length) return <div class="widget">Loading...</div>;
+  const c = cards[idx];
+  return <div class="widget"><h2 class="text-xl font-bold mb-2">📇 Flashcards</h2>
+    <div class="widget text-center min-h-[120px] cursor-pointer" onClick={()=>setFlip(!flip)}>
+      <p class="text-lg">{flip ? c.back : c.front}</p><p class="text-sm opacity-60 mt-2">Click to flip</p>
+    </div>
+    <div class="flex gap-2 mt-2 justify-center">
+      <button onClick={()=>{setIdx(Math.max(0,idx-1));setFlip(false);}} disabled={idx===0}>Prev</button>
+      <span>{idx+1}/{cards.length}</span>
+      <button onClick={()=>{setIdx(Math.min(cards.length-1,idx+1));setFlip(false);}} disabled={idx===cards.length-1}>Next</button>
+    </div>
+  </div>;
+}
+
+function WeakTopics() {
+  const [scores, setScores] = useState({});
+  const [result, setResult] = useState([]);
+  const add = () => {
+    setResult([]);
+    fetch(`${API}/weak-topics`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scores})})
+      .then(r=>r.json()).then(d=>setResult(d.weakest));
+  };
+  return <div class="widget"><h2 class="text-xl font-bold mb-2">📊 Weak Topics</h2>
+    <p class="text-sm opacity-60 mb-2">Enter topic:score (e.g., Mechanics:45)</p>
+    <input placeholder="Mechanics:45, Calculus:60" onChange={e => {
+      const pairs = e.target.value.split(',').filter(Boolean);
+      const o = {};
+      pairs.forEach(p => { const [k,v] = p.split(':'); if(k) o[k.trim()] = parseFloat(v) || 0; });
+      setScores(o);
+    }} class="mb-2"/>
+    <button onClick={add}>Analyze</button>
+    {result.map((r,i) => <p key={i} class="mt-1">{r.topic}: {r.score}%</p>)}
+  </div>;
+}
+
+function DailyPlan() {
+  const [plan, setPlan] = useState([]);
+  const generate = async () => {
+    const r = await fetch(`${API}/daily-plan`, {method:'POST',headers:{'Content-Type':'application/json'},body:'{"hours":4}'}).then(r=>r.json());
+    setPlan(r.schedule);
+  };
+  useEffect(() => { generate(); }, []);
+  return <div class="widget"><h2 class="text-xl font-bold mb-2">📅 Daily Plan</h2>
+    {plan.map((p,i) => <p key={i}>{p}</p>)}
+    <button class="mt-2" onClick={generate}>Regenerate</button>
+  </div>;
+}
+
+function Progress() {
+  const [data, setData] = useState([]);
+  useEffect(() => { fetch(`${API}/progress`).then(r=>r.json()).then(d=>setData(d.data)); }, []);
+  const max = Math.max(...data.map(d=>d.score), 100);
+  return <div class="widget"><h2 class="text-xl font-bold mb-2">📈 Progress</h2>
+    {data.map((d,i) => <div key={i} class="flex items-center gap-2 mb-1"><span class="w-24 text-sm">{d.date}</span>
+      <div class="flex-1 bg-gray-700 rounded h-4"><div class="bg-ib-blue rounded h-4" style={{width:`${d.score/max*100}%`}}></div></div>
+      <span class="text-sm">{d.score}%</span>
+    </div>)}
+  </div>;
+}
+
+function Planner() {
+  const [plan, setPlan] = useState([]);
+  useEffect(() => {
+    fetch(`${API}/revision-planner`, {method:'POST',headers:{'Content-Type':'application/json'},body:'{"exams":["Physics HL","Math HL","Chemistry HL"]}'})
+      .then(r=>r.json()).then(d=>setPlan(d.plan));
+  }, []);
+  return <div class="widget"><h2 class="text-xl font-bold mb-2">🗓 Revision Planner</h2>
+    {plan.map((p,i) => <div key={i} class="mb-2 p-2 rounded" style={{background:'rgba(30,136,229,0.2)'}}>
+      <strong>{p.subject}</strong> — {p.date}<br/>{p.topics.join(', ')}
+    </div>)}
+  </div>;
+}
+
+function App() {
+  const [tab, setTab] = useState('Quiz');
+  const cmp = {Quiz, Flashcards, 'Weak Topics': WeakTopics, 'Daily Plan': DailyPlan, Progress, Planner};
+  const C = cmp[tab];
+  return <div class="max-w-2xl mx-auto p-4"><h1 class="text-2xl font-bold mb-4">📚 IB Study Dashboard</h1>
+    <ActiveTab tab={tab} setTab={setTab}/>
+    <C/>
+  </div>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+</script>
+</body>
+</html>
